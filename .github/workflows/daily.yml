@@ -1,0 +1,49 @@
+name: Daily data + site
+
+on:
+  schedule:
+    # tcgcsv rebuilds once a day around 20:00 UTC; run an hour later, plus a retry later in the evening
+    - cron: '15 21 * * *'
+    - cron: '45 23 * * *'
+  workflow_dispatch: {}
+  push:
+    branches: [main]
+    paths: ['content/**', 'scripts/**', '.github/workflows/**']
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test "test/*.test.mjs"
+      - name: Build (fails, and keeps the old site online, if tcgcsv returns something broken)
+        env:
+          PREVIOUS_META_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data/meta.json
+        run: node scripts/build.mjs
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
